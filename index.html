@@ -169,13 +169,14 @@ const chipFor = l => { const t = today();
   return `<span class="chip">${STAGE[l.stage]}</span>`; };
 const sub = l => { const h = histFor(l)[0]; return [l.segment, l.area, h ? (h.notes || h.step) : ''].filter(Boolean).map(esc).join(' · '); };
 const row = l => `<button class="lead" data-row="${l.row}" aria-selected="${S.sel===l.row}"><span class="t"><b>${esc(l.name)}</b><span>${sub(l)}</span></span>${chipFor(l)}</button>`;
-const side = () => { const l = leads().find(x => x.row === S.sel); return l ? detail(l) : '<div class="panel note" style="align-self:start">Pick a business to see its details, the script, its history, and log what happened.</div>'; };
+const addBtn = () => `<button class="btn pri" style="width:auto" data-add>+ Add prospect</button>`;
+const side = () => { if (S.adding) return addForm(); const l = leads().find(x => x.row === S.sel); return l ? detail(l) : '<div class="panel note" style="align-self:start">Pick a business to see its details, the script, its history, and log what happened.</div>'; };
 
 function vToday(){
   const t = today(), open = leads().filter(l => l.stage < WON);
   const late = open.filter(l => l.next && l.next < t), due = open.filter(l => l.next === t), fresh = open.filter(l => l.stage === 1 && !l.last && !l.next);
   const won = leads().filter(l => l.stage === WON);
-  return `<div class="top"><div><h1>Good day, ${esc(S.as)}</h1><p>${new Date().toLocaleDateString('en-PH',{weekday:'long',month:'long',day:'numeric'})}</p></div>
+  return `<div class="top"><div><h1>Good day, ${esc(S.as)}</h1><p>${new Date().toLocaleDateString('en-PH',{weekday:'long',month:'long',day:'numeric'})}</p><div style="margin-top:12px">${addBtn()}</div></div>
   <div class="kpis"><div class="kpi warn"><strong>${late.length}</strong><span>Overdue</span></div><div class="kpi"><strong>${due.length}</strong><span>Due today</span></div><div class="kpi"><strong>${fresh.length}</strong><span>New leads</span></div><div class="kpi win"><strong>${peso(won.reduce((a,l)=>a+l.value,0))}</strong><span>Won so far</span></div></div></div>
   <div class="split"><section>
   ${late.length?`<div class="group late">Overdue follow-ups</div>${late.map(row).join('')}`:''}
@@ -190,7 +191,7 @@ function vLeads(){
   const list = all.filter(l => f==='open' ? l.stage<WON : f==='won' ? l.stage===WON : f==='lost' ? l.stage>=LOST : true).sort((a,b)=>b.stage-a.stage || a.name.localeCompare(b.name));
   const won = all.filter(l => l.stage===WON), open = all.filter(l => l.stage===5||l.stage===6);
   const cnt = i => all.filter(l => l.stage===i).length;
-  return `<div class="top"><div><h1>${esc(S.as)}'s leads</h1><p>Everything in the ${esc(S.as)} - Clients tab.</p></div>
+  return `<div class="top"><div><h1>${esc(S.as)}'s leads</h1><p>Everything in the ${esc(S.as)} - Clients tab.</p><div style="margin-top:12px">${addBtn()}</div></div>
   <div class="kpis"><div class="kpi"><strong>${all.filter(l=>l.stage<WON).length}</strong><span>Open</span></div><div class="kpi"><strong>${peso(open.reduce((a,l)=>a+l.value,0))}</strong><span>Open proposals</span></div><div class="kpi win"><strong>${won.length}</strong><span>Won</span></div><div class="kpi win"><strong>${peso(won.reduce((a,l)=>a+l.value,0))}</strong><span>Won value</span></div></div></div>
   <div class="tabs">${[['open','Open'],['won','Won'],['lost','Lost / on hold'],['all','All']].map(([k,t])=>`<button class="btn sm ${f===k?'on':''}" data-f="${k}">${t}</button>`).join('')}</div>
   <div class="split"><section>${list.length?list.map(row).join(''):'<p class="note">Nothing here yet.</p>'}
@@ -232,6 +233,27 @@ function detail(l){
   <div class="group">History</div>
   ${hist.length?`<ul class="hist">${hist.map(h=>`<li class="${/^7/.test(h.stage)?'w':''}"><b>${esc(h.step||h.type)}</b><small>${nice(h.date)} · ${esc(h.type)}${h.person?' · '+esc(h.person):''}</small>${h.notes?`<p>${esc(h.notes)}</p>`:''}${h.bring?`<p class="note">Bring up: ${esc(h.bring)}</p>`:''}</li>`).join('')}</ul>`:'<p class="note">No contact yet.</p>'}
   </aside>`;
+}
+
+function addForm(){
+  const L = S.data.lists || {}, segs = L.segments || [], srcs = (L.sources || []).filter(s => s !== 'Google'), A = S.adding;
+  return `<aside class="panel sticky detail" aria-label="Add prospect">
+  <button class="btn back" data-close>‹ Back to list</button>
+  <h2>Add a prospect</h2>
+  <p class="meta">Someone you found yourself: a referral, a Facebook post, a site you passed by. It's checked against all clients and both reps' lists first.</p>
+  <form class="form" id="newf">
+    <label>Business name *<input id="n_name" required value="${esc(A.name)}" placeholder="e.g. Alpha Builders Corp."></label>
+    <label>Segment<select id="n_segment">${segs.map(s=>`<option ${s===A.segment?'selected':''}>${esc(s)}</option>`).join('')}</select></label>
+    <label>Area (Davao City)<input id="n_area" value="${esc(A.area)}" placeholder="e.g. Matina"></label>
+    <label>Contact person<input id="n_person" value="${esc(A.person)}" placeholder="Name"></label>
+    <label>Position<input id="n_position" value="${esc(A.position)}" placeholder="e.g. Project Engineer"></label>
+    <label>Phone<input id="n_phone" type="tel" value="${esc(A.phone)}"></label>
+    <label>Email<input id="n_email" type="email" value="${esc(A.email)}"></label>
+    <label>Where did you find them?<select id="n_source">${srcs.map(s=>`<option ${s===(A.source||'Direct Outreach')?'selected':''}>${esc(s)}</option>`).join('')}</select></label>
+    <label>Notes<textarea id="n_note" placeholder="Background: project, size, who referred them">${esc(A.note)}</textarea></label>
+    ${A.msg?`<div class="err">${esc(A.msg)}</div>`:''}
+    <button class="btn pri" type="submit" ${S.busy?'disabled':''}>${S.busy?'Checking…':`Add to ${esc(S.as)}'s leads`}</button>
+  </form></aside>`;
 }
 
 function vFinder(){
@@ -324,6 +346,18 @@ app.addEventListener('submit', async e => {
       S.flash = { row: l.row, text: `Saved to ${S.as}'s SPR tab. Stage: ${st} ${STAGE[st]}.` + (next ? ` Next follow-up ${nice(next)}.` : '') + (o.amt === 'won' ? ` ${peso(log.value)} added to Won.` : '') };
       await load(); return;
     }
+    if (id === 'newf'){
+      const g = k => document.getElementById('n_'+k).value.trim();
+      const lead = { name: g('name'), segment: g('segment'), area: g('area'), person: g('person'), position: g('position'), phone: g('phone'), email: g('email'), source: g('source'), note: g('note'), owner: S.as };
+      S.adding = { ...lead, msg: '' }; S.busy = true; render();
+      const j = await api('addLeads', { leads: [lead] });
+      S.busy = false;
+      if (!j.added){ const h = j.hidden[0] || []; S.adding.msg = h[2] === 'client' ? `Already an existing client: “${h[1]}”.` : h[2] === 'queue' ? `Already found by the app and waiting for next Monday: “${h[1]}”.` : `Already in ${h[3] === S.as ? 'your' : (h[3] || 'someone') + "'s"} leads: “${h[1]}”.`; render(); return; }
+      S.adding = null; await load();
+      const nl = leads().filter(x => x.name === lead.name).pop(); if (nl) S.sel = nl.row;
+      S.flash = nl ? { row: nl.row, text: `Added to ${S.as}'s Clients tab as 1 New Lead.` + (j.branch.length ? ' Flagged: new branch of an existing client.' : '') } : null;
+      render(); return;
+    }
     if (id === 'addf'){
       const owner = document.getElementById('aowner').value, source = document.getElementById('asrc').value;
       const list = document.getElementById('alist').value.split('\n').map(x => x.split('|').map(s => s.trim())).filter(x => x[0]).map(([name,segment,area,phone]) => ({ name, segment: segment||'Other', area: area||'', phone: phone||'', owner, source }));
@@ -340,12 +374,13 @@ app.addEventListener('submit', async e => {
 
 app.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.v){ S.view = t.dataset.v; S.sel = null; S.pend = null; S.flash = null; render(); return; }
+  if (t.dataset.v){ S.view = t.dataset.v; S.sel = null; S.pend = null; S.flash = null; S.adding = null; render(); return; }
   if (t.dataset.p){ S.as = t.dataset.p; store.set('gf-as', S.as); S.sel = null; S.pend = null; S.data = null; render(); load(); return; }
   if (t.hasAttribute('data-refresh')){ load(); return; }
   if (t.hasAttribute('data-logout')){ store.set('gf-pin', null); S = { ...S, pin: null, me: null, data: null, sel: null }; render(); return; }
-  if (t.dataset.row){ S.sel = Number(t.dataset.row); S.pend = null; S.flash = null; render(); return; }
-  if (t.hasAttribute('data-close')){ S.sel = null; S.pend = null; render(); return; }
+  if (t.dataset.row){ S.sel = Number(t.dataset.row); S.pend = null; S.flash = null; S.adding = null; render(); return; }
+  if (t.hasAttribute('data-close')){ S.sel = null; S.pend = null; S.adding = null; render(); return; }
+  if (t.hasAttribute('data-add')){ S.adding = { segment: '', source: 'Direct Outreach' }; S.sel = null; S.pend = null; S.flash = null; render(); document.getElementById('n_name')?.focus(); return; }
   if (t.dataset.f){ S.stf = t.dataset.f; S.sel = null; render(); return; }
   if (t.dataset.ch){ S.ch = t.dataset.ch; render(); return; }
   if (t.hasAttribute('data-copy')){ const s = document.getElementById('script').textContent; navigator.clipboard?.writeText(s).then(()=>{ t.textContent='Copied'; }, ()=>{ t.textContent='Select the text above to copy'; }); return; }
@@ -362,6 +397,7 @@ let tt;
 app.addEventListener('input', e => {
   const id = e.target.id, v = e.target.value;
   if (S.pend && ['note','bring','person','amt'].includes(id)) S.pend[id] = v;
+  if (S.adding && id.indexOf('n_') === 0) S.adding[id.slice(2)] = v;
   if (S.pend && id === 'svc') S.pend.svc = v;
   if (S.pend && id === 'fu'){ S.pend.date = v; document.querySelectorAll('[data-q]').forEach(b => b.classList.toggle('on', plus(Number(b.dataset.q)) === v)); }
   if (id === 'tname'){ clearTimeout(tt); const out = document.getElementById('tres'); if (!v.trim()){ out.textContent=''; return; }
