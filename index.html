@@ -95,6 +95,10 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 .res{padding-left:18px}.res li{margin-bottom:6px}
 .note{font-size:13px;color:var(--mute)}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
+.filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 4px;align-items:end}
+.fl{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--mute)}
+.fl select,.fl input{min-height:42px;font-size:15px;color:var(--ink)}
+@media(max-width:899px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.fl.search{grid-column:1/-1}}
 .login{min-height:100vh;display:grid;place-items:center;background:var(--brand);padding:24px}
 .login .big{display:block;width:120px;height:120px;margin:0 auto 4px;border-radius:16px}
 .login form{background:#fff;border-radius:18px;padding:28px;width:min(380px,100%)}
@@ -186,15 +190,41 @@ function vToday(){
   </section>${side()}</div>`;
 }
 
+const FL = { q: '', stage: '', seg: '', due: '', sort: 'stage' };
+function filtered(){
+  const all = leads(), f = S.stf, t = today(), wk = plus(7), q = FL.q.trim().toLowerCase();
+  const hay = l => [l.name, l.area, l.person, l.position, l.phone, l.email, l.segment, l.about, l.source, l.bring].concat(histFor(l).map(h => h.notes + ' ' + h.person)).join(' ').toLowerCase();
+  let list = all.filter(l => f==='open' ? l.stage<WON : f==='won' ? l.stage===WON : f==='lost' ? l.stage>=LOST : true)
+    .filter(l => !FL.stage || l.stage === Number(FL.stage))
+    .filter(l => !FL.seg || l.segment === FL.seg)
+    .filter(l => !FL.due || (FL.due==='late' ? l.next && l.next < t : FL.due==='today' ? l.next === t : FL.due==='week' ? l.next && l.next >= t && l.next <= wk : !l.next))
+    .filter(l => !q || q.split(/\s+/).every(w => hay(l).includes(w)));
+  const by = { stage: (a,b) => b.stage-a.stage || a.name.localeCompare(b.name), name: (a,b) => a.name.localeCompare(b.name),
+    next: (a,b) => (a.next||'9999').localeCompare(b.next||'9999'), last: (a,b) => (b.last||'').localeCompare(a.last||''), value: (a,b) => b.value-a.value };
+  return list.sort(by[FL.sort]);
+}
+function leadList(){
+  const list = filtered(), n = leads().length, on = FL.q || FL.stage || FL.seg || FL.due;
+  return `<div class="row" style="justify-content:space-between;margin:10px 0 6px"><span class="note">Showing ${list.length} of ${n}</span>${on?'<button class="btn sm" data-clear>Clear filters</button>':''}</div>
+  ${list.length ? list.map(row).join('') : '<p class="note">No leads match. Try fewer words or clear the filters.</p>'}`;
+}
 function vLeads(){
   const all = leads(), f = S.stf;
-  const list = all.filter(l => f==='open' ? l.stage<WON : f==='won' ? l.stage===WON : f==='lost' ? l.stage>=LOST : true).sort((a,b)=>b.stage-a.stage || a.name.localeCompare(b.name));
   const won = all.filter(l => l.stage===WON), open = all.filter(l => l.stage===5||l.stage===6);
   const cnt = i => all.filter(l => l.stage===i).length;
+  const segs = [...new Set(all.map(l => l.segment).filter(Boolean))].sort();
+  const sel = (id, label, cur, opts) => `<label class="fl"><span>${label}</span><select id="${id}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(cur)===String(v)?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
   return `<div class="top"><div><h1>${esc(S.as)}'s leads</h1><p>Everything in the ${esc(S.as)} - Clients tab.</p><div style="margin-top:12px">${addBtn()}</div></div>
   <div class="kpis"><div class="kpi"><strong>${all.filter(l=>l.stage<WON).length}</strong><span>Open</span></div><div class="kpi"><strong>${peso(open.reduce((a,l)=>a+l.value,0))}</strong><span>Open proposals</span></div><div class="kpi win"><strong>${won.length}</strong><span>Won</span></div><div class="kpi win"><strong>${peso(won.reduce((a,l)=>a+l.value,0))}</strong><span>Won value</span></div></div></div>
   <div class="tabs">${[['open','Open'],['won','Won'],['lost','Lost / on hold'],['all','All']].map(([k,t])=>`<button class="btn sm ${f===k?'on':''}" data-f="${k}">${t}</button>`).join('')}</div>
-  <div class="split"><section>${list.length?list.map(row).join(''):'<p class="note">Nothing here yet.</p>'}
+  <div class="filters">
+    <label class="fl search"><span>Search</span><input id="f_q" type="search" value="${esc(FL.q)}" placeholder="Name, contact person, phone, area or notes" autocomplete="off"></label>
+    ${sel('f_stage', 'Stage', FL.stage, [['','All stages']].concat(Object.keys(STAGE).map(i => [i, i+' '+STAGE[i]])))}
+    ${sel('f_seg', 'Segment', FL.seg, [['','All segments']].concat(segs.map(s => [s, s])))}
+    ${sel('f_due', 'Follow-up', FL.due, [['','Any'],['late','Overdue'],['today','Due today'],['week','Next 7 days'],['none','No date set']])}
+    ${sel('f_sort', 'Sort by', FL.sort, [['stage','Stage'],['name','Name A–Z'],['next','Next follow-up'],['last','Last contact'],['value','Deal value']])}
+  </div>
+  <div class="split"><section><div id="leadlist">${leadList()}</div>
   <div class="group">By stage</div><div class="scroll"><table><thead><tr><th>Stage</th><th>Leads</th></tr></thead><tbody>${Object.keys(STAGE).map(i=>`<tr><td>${i} ${STAGE[i]}</td><td class="n">${cnt(Number(i))}</td></tr>`).join('')}</tbody></table></div>
   </section>${side()}</div>`;
 }
@@ -382,6 +412,7 @@ app.addEventListener('click', e => {
   if (t.hasAttribute('data-close')){ S.sel = null; S.pend = null; S.adding = null; render(); return; }
   if (t.hasAttribute('data-add')){ S.adding = { segment: '', source: 'Direct Outreach' }; S.sel = null; S.pend = null; S.flash = null; render(); document.getElementById('n_name')?.focus(); return; }
   if (t.dataset.f){ S.stf = t.dataset.f; S.sel = null; render(); return; }
+  if (t.hasAttribute('data-clear')){ Object.assign(FL, { q: '', stage: '', seg: '', due: '' }); render(); return; }
   if (t.dataset.ch){ S.ch = t.dataset.ch; render(); return; }
   if (t.hasAttribute('data-copy')){ const s = document.getElementById('script').textContent; navigator.clipboard?.writeText(s).then(()=>{ t.textContent='Copied'; }, ()=>{ t.textContent='Select the text above to copy'; }); return; }
   if (t.dataset.out){
@@ -396,6 +427,7 @@ app.addEventListener('click', e => {
 let tt;
 app.addEventListener('input', e => {
   const id = e.target.id, v = e.target.value;
+  if (id.indexOf('f_') === 0){ FL[{f_q:'q',f_stage:'stage',f_seg:'seg',f_due:'due',f_sort:'sort'}[id]] = v; const box = document.getElementById('leadlist'); if (box) box.innerHTML = leadList(); return; }
   if (S.pend && ['note','bring','person','amt'].includes(id)) S.pend[id] = v;
   if (S.adding && id.indexOf('n_') === 0) S.adding[id.slice(2)] = v;
   if (S.pend && id === 'svc') S.pend.svc = v;
@@ -405,7 +437,7 @@ app.addEventListener('input', e => {
       out.textContent = !m ? 'Not found anywhere. It would be added as a new lead.' : m.type === 'branch' ? `Added, but flagged as a new branch of “${m.n}”.` : `Skipped: matches “${m.n}” (${m.type === 'client' ? 'existing client' : m.type === 'queue' ? 'waiting in the queue' : 'already in the pipeline'}).`;
     } catch(err){ out.textContent = err.message; } }, 400); }
 });
-app.addEventListener('change', e => { if (S.pend && e.target.id === 'svc') S.pend.svc = e.target.value; });
+app.addEventListener('change', e => { if (S.pend && e.target.id === 'svc') S.pend.svc = e.target.value; if (e.target.id.indexOf('f_') === 0 && e.target.tagName === 'SELECT') e.target.dispatchEvent(new Event('input', { bubbles: true })); });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 if (S.pin){ S.me = { role: 'unknown' }; render(); load(); } else render();
