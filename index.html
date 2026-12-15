@@ -372,6 +372,51 @@ function vFinder(){
   </section></div>`;
 }
 
+/* ---------- reports (admin) ---------- */
+const R = { period: 'week', from: '', to: '', html: '', filename: '', busy: '', err: '' };
+const isoD = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+function periodDates(k){
+  const n = new Date(); n.setHours(0,0,0,0); const mon = new Date(n); mon.setDate(n.getDate() - ((n.getDay() + 6) % 7));
+  if (k === 'week') return [mon, n];
+  if (k === 'lastweek'){ const a = new Date(mon); a.setDate(a.getDate() - 7); const b = new Date(mon); b.setDate(b.getDate() - 1); return [a, b]; }
+  if (k === 'month') return [new Date(n.getFullYear(), n.getMonth(), 1), n];
+  if (k === 'lastmonth') return [new Date(n.getFullYear(), n.getMonth() - 1, 1), new Date(n.getFullYear(), n.getMonth(), 0)];
+  if (k === 'year') return [new Date(n.getFullYear(), 0, 1), n];
+  return null;
+}
+async function loadReport(k){
+  if (k !== 'custom'){ const p = periodDates(k); R.from = isoD(p[0]); R.to = isoD(p[1]); }
+  else { R.from = document.getElementById('r_from').value; R.to = document.getElementById('r_to').value; }
+  R.period = k; R.busy = 'show'; R.err = ''; render();
+  try { const j = await api('report', { from: R.from, to: R.to }); R.html = j.html; R.filename = j.filename; }
+  catch(e){ R.err = e.message; }
+  R.busy = ''; render();
+}
+async function downloadPdf(){
+  R.busy = 'pdf'; R.err = ''; render();
+  try {
+    const j = await api('report', { from: R.from, to: R.to, pdf: true });
+    const bin = atob(j.pdf), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const a = document.createElement('a'); a.href = url; a.download = j.filename; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch(e){ R.err = e.message; }
+  R.busy = ''; render();
+}
+function vReports(){
+  const P = [['week','This week'],['lastweek','Last week'],['month','This month'],['lastmonth','Last month'],['year','This year']];
+  return `<div class="top"><div><h1>Reports</h1><p>Both reps together, from the SPR and Clients tabs. The same report is emailed every Monday and on the 1st.</p></div></div>
+  <div class="tabs">${P.map(([k,l])=>`<button class="btn sm ${R.period===k?'on':''}" data-period="${k}">${l}</button>`).join('')}</div>
+  <div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(10em,1fr))">
+    <label class="fl"><span>From</span><input type="date" id="r_from" value="${R.from}"></label>
+    <label class="fl"><span>To</span><input type="date" id="r_to" value="${R.to}"></label>
+    <button class="btn" data-period="custom" ${R.busy?'disabled':''}>${R.busy==='show'?'Loading…':'Show this range'}</button>
+    <button class="btn pri" data-pdf ${R.busy||!R.html?'disabled':''}>${R.busy==='pdf'?'Making PDF…':'Download PDF'}</button>
+  </div>
+  ${R.err?`<div class="err">${esc(R.err)}</div>`:''}
+  <div class="scroll" style="border:0;margin-top:14px">${R.busy==='show'?'<p class="spin">Counting…</p>':R.html}</div>`;
+}
+
 function vSettings(){
   const f = S.data.finder;
   return `<div class="top"><div><h1>Settings</h1></div></div>
@@ -386,7 +431,7 @@ function vSettings(){
 /* ---------- shell ---------- */
 function shell(body){
   const admin = S.me && S.me.role === 'admin';
-  const tabs = [['today','Today'],['leads','My leads']].concat(admin ? [['finder','Lead finder'],['settings','Settings']] : []);
+  const tabs = [['today','Today'],['leads','My leads']].concat(admin ? [['reports','Reports'],['finder','Lead finder'],['settings','Settings']] : []);
   return `<header><div class="wrap"><div class="logo"><img src="logo.png" alt="Go Forward Pest Control">Special Sales</div>
   <nav id="nav">${tabs.map(([k,t])=>`<button data-v="${k}" aria-current="${S.view===k?'page':'false'}">${t}</button>`).join('')}</nav>
   <div class="right">${admin?`<div class="who" role="group" aria-label="Viewing">${['Geralyn','Dana'].map(p=>`<button data-p="${p}" aria-pressed="${S.as===p}">${p}</button>`).join('')}</div>`:''}
@@ -407,7 +452,7 @@ function render(){
   const wasOpen = document.body.classList.contains('detail-open'), key = open ? [S.sel, !!S.adding, !!(S.editing)].join() : '';
   if (phone && open && !wasOpen) listY = scrollY; // remember where the list was
   document.body.classList.toggle('detail-open', open);
-  app.innerHTML = shell({today:vToday, leads:vLeads, finder:vFinder, settings:vSettings}[S.view]());
+  app.innerHTML = shell({today:vToday, leads:vLeads, reports:vReports, finder:vFinder, settings:vSettings}[S.view]());
   if (phone && open && key !== lastKey) scrollTo(0, 0);          // a newly opened lead starts at its top
   if (phone && !open && wasOpen) scrollTo(0, listY);              // back to the same spot in the list
   lastKey = key;
@@ -482,7 +527,9 @@ app.addEventListener('submit', async e => {
 
 app.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.v){ S.view = t.dataset.v; S.sel = null; S.pend = null; S.flash = null; S.adding = null; S.editing = null; render(); return; }
+  if (t.dataset.v){ S.view = t.dataset.v; S.sel = null; S.pend = null; S.flash = null; S.adding = null; S.editing = null; render(); if (S.view === 'reports' && !R.html) loadReport('week'); return; }
+  if (t.dataset.period){ loadReport(t.dataset.period); return; }
+  if (t.hasAttribute('data-pdf')){ downloadPdf(); return; }
   if (t.dataset.p){ S.as = t.dataset.p; store.set('gf-as', S.as); S.sel = null; S.pend = null; S.data = null; render(); load(); return; }
   if (t.hasAttribute('data-refresh')){ load(); return; }
   if (t.hasAttribute('data-logout')){ store.set('gf-pin', null); S = { ...S, pin: null, me: null, data: null, sel: null }; render(); return; }
