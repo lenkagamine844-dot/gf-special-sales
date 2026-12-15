@@ -82,7 +82,14 @@ textarea{min-height:80px;resize:vertical}
 .hist b{font-weight:600}.hist small{display:block;color:var(--mute);font-size:13px}.hist p{margin:4px 0 0;font-size:14px}
 .won{background:var(--okt);color:var(--ok);border-radius:12px;padding:12px 14px;font-weight:600;margin-top:10px}
 .back{display:none}
-@media(max-width:899px){.sticky{position:fixed;inset:0;z-index:5;border-radius:0;max-height:none;padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}.back{display:inline-flex;align-items:center;margin-bottom:10px}}
+/* Phones: an open lead becomes its own page in the normal flow, so the whole page scrolls (no fixed overlay) */
+@media(max-width:899px){
+.sticky{position:static;max-height:none;overflow:visible}
+.back{display:inline-flex;align-items:center;margin-bottom:10px}
+body.detail-open main .top,body.detail-open main .tabs,body.detail-open main .filters,body.detail-open .split>section{display:none}
+body.detail-open .split{margin-top:0}
+body.detail-open .detail{padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
 @media(min-width:900px){.grid2{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}}
 .meter{height:14px;background:var(--bg);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:10px 0 6px}
@@ -386,6 +393,7 @@ function shell(body){
   <button class="hbtn" data-refresh>Refresh</button><button class="hbtn" data-logout>Log out</button></div></div></header>
   <main><div class="wrap">${S.err?`<div class="err">${esc(S.err)}</div>`:''}${body}</div></main>`;
 }
+let listY = 0, lastKey = '';
 function render(){
   if (!S.me){
     app.innerHTML = `<div class="login"><form id="loginf"><img class="big" src="logo.png" alt="Go Forward Pest Control">
@@ -395,7 +403,14 @@ function render(){
     return;
   }
   if (!S.data){ app.innerHTML = shell('<p class="spin">Loading your list…</p>'); return; }
+  const open = (S.view === 'today' || S.view === 'leads') && !!(S.sel || S.adding || S.editing), phone = matchMedia('(max-width: 899px)').matches;
+  const wasOpen = document.body.classList.contains('detail-open'), key = open ? [S.sel, !!S.adding, !!(S.editing)].join() : '';
+  if (phone && open && !wasOpen) listY = scrollY; // remember where the list was
+  document.body.classList.toggle('detail-open', open);
   app.innerHTML = shell({today:vToday, leads:vLeads, finder:vFinder, settings:vSettings}[S.view]());
+  if (phone && open && key !== lastKey) scrollTo(0, 0);          // a newly opened lead starts at its top
+  if (phone && !open && wasOpen) scrollTo(0, listY);              // back to the same spot in the list
+  lastKey = key;
 }
 
 async function load(){
