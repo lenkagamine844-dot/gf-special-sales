@@ -201,6 +201,7 @@ const chipFor = l => { const t = today();
   if (l.stage === LOST) return '<span class="chip">Lost</span>';
   if (l.stage === HOLD) return l.next && l.next <= t ? '<span class="chip late">Check back</span>' : `<span class="chip">Parked${l.next ? ' until ' + nice(l.next) : ''}</span>`;
   if (l.next && l.next < t) return `<span class="chip late">${Math.round((new Date(t)-new Date(l.next))/864e5)}d late</span>`;
+  if ((l.stage === 5 || l.stage === 6) && !l.value) return '<span class="chip late">No value yet</span>';
   if (l.stage === 1 && !l.last) return `<span class="chip new">${/new branch/i.test(l.about)?'New branch':'New'}</span>`;
   return `<span class="chip">${STAGE[l.stage]}</span>`; };
 const cleanAddr = s => String(s || '').replace(/^\s*[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\s*,?\s*/i, '').trim();
