@@ -196,10 +196,11 @@ const chipFor = l => { const t = today();
   if (l.next && l.next < t) return `<span class="chip late">${Math.round((new Date(t)-new Date(l.next))/864e5)}d late</span>`;
   if (l.stage === 1 && !l.last) return `<span class="chip new">${/new branch/i.test(l.about)?'New branch':'New'}</span>`;
   return `<span class="chip">${STAGE[l.stage]}</span>`; };
-const sub = l => { const h = histFor(l)[0]; return [l.segment, l.area, h ? (h.notes || h.step) : ''].filter(Boolean).map(esc).join(' · '); };
+const cleanAddr = s => String(s || '').replace(/^\s*[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\s*,?\s*/i, '').trim();
+const sub = l => { const h = histFor(l)[0]; return [l.segment, cleanAddr(l.area), h ? (h.notes || h.step) : ''].filter(Boolean).map(esc).join(' · '); };
 const row = l => `<button class="lead" data-row="${l.row}" aria-selected="${S.sel===l.row}"><span class="t"><b>${esc(l.name)}</b><span>${sub(l)}</span></span>${chipFor(l)}</button>`;
 const addBtn = () => `<button class="btn pri" style="width:auto" data-add>+ Add prospect</button>`;
-const side = () => { if (S.adding) return addForm(); const l = leads().find(x => x.row === S.sel); return l ? detail(l) : '<div class="panel note" style="align-self:start">Pick a business to see its details, the script, its history, and log what happened.</div>'; };
+const side = () => { if (S.adding) return addForm(); const l = leads().find(x => x.row === S.sel); if (l && S.editing && S.editing.row === l.row) return editForm(l); return l ? detail(l) : '<div class="panel note" style="align-self:start">Pick a business to see its details, the script, its history, and log what happened.</div>'; };
 
 function vToday(){
   const t = today(), open = leads().filter(l => l.stage < WON || (l.stage === HOLD && l.next)); // parked ones come back when their date arrives
@@ -262,9 +263,9 @@ function detail(l){
   <button class="btn back" data-close>‹ Back to list</button>
   <div class="row">${/new branch/i.test(l.about)?'<span class="chip ok">Existing account, new branch</span>':''}<span class="chip ${l.stage===WON?'ok':''}">${l.stage} ${STAGE[l.stage]}</span>${l.source?`<span class="chip">${esc(l.source)}</span>`:''}</div>
   <h2 style="margin-top:10px">${esc(l.name)}</h2>
-  <div class="meta">${[l.segment, l.area, l.person && ('Contact: '+l.person+(l.position?', '+l.position:'')), l.next && ('Next follow-up: '+nice(l.next)), ].filter(Boolean).map(esc).join(' · ')}</div>
+  <div class="meta">${[l.segment, cleanAddr(l.area), l.person && ('Contact: '+l.person+(l.position?', '+l.position:'')), l.next && ('Next follow-up: '+nice(l.next)), ].filter(Boolean).map(esc).join(' · ')}</div>
   ${l.stage!==WON && (l.value || l.stage>=5) ? `<div class="row" style="margin:-4px 0 10px"><span class="chip" style="font-size:13px">Proposal value: ${l.value?peso(l.value):'not set'}</span><button class="btn sm" data-out="val">${l.value?'Edit value':'Add value'}</button></div>` : ''}
-  <div class="contact">${phone?`<a href="tel:${esc(phone.replace(/[^0-9+]/g,''))}">Call ${esc(phone)}</a>`:''}${l.email?`<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:''}<a href="https://www.facebook.com/search/top?q=${encodeURIComponent(l.name+' Davao')}" target="_blank" rel="noopener">Find on Facebook</a></div>
+  <div class="contact">${phone?`<a href="tel:${esc(phone.replace(/[^0-9+]/g,''))}">Call ${esc(phone)}</a>`:''}${l.email?`<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:''}<a href="https://www.facebook.com/search/top?q=${encodeURIComponent(l.name+' Davao')}" target="_blank" rel="noopener">Find on Facebook</a><button class="btn sm" style="min-height:40px" data-edit>Edit details</button></div>
   ${l.about?`<p class="note">${esc(l.about)}</p>`:''}
   ${l.stage===WON?`<div class="won">Won · ${peso(l.value)}</div>`:''}
   ${l.stage===HOLD?`<div class="won" style="background:var(--ambt);color:var(--amb)">Parked${l.next?' · check back '+nice(l.next):''}</div>`:''}
@@ -291,6 +292,27 @@ function detail(l){
   ${S.flash&&S.flash.row===l.row?`<div class="toast">${esc(S.flash.text)}</div>`:''}
   <div class="group">History</div>
   ${hist.length?`<ul class="hist">${hist.map(h=>`<li class="${/^7/.test(h.stage)?'w':''}"><b>${esc(h.step||h.type)}</b><small>${nice(h.date)} · ${esc(h.type)}${h.person?' · '+esc(h.person):''}</small>${h.notes?`<p>${esc(h.notes)}</p>`:''}${h.bring?`<p class="note">Bring up: ${esc(h.bring)}</p>`:''}</li>`).join('')}</ul>`:'<p class="note">No contact yet.</p>'}
+  </aside>`;
+}
+
+function editForm(l){
+  const E = S.editing, segs = (S.data.lists && S.data.lists.segments) || [], admin = S.me && S.me.role === 'admin';
+  const segOpts = segs.indexOf(l.segment) < 0 && l.segment ? [l.segment].concat(segs) : segs;
+  const f = (id, label, type) => `<label>${label}<input id="e_${id}" ${type?`type="${type}"`:''} value="${esc(E[id])}"></label>`;
+  return `<aside class="panel sticky detail" aria-label="Edit lead">
+  <button class="btn back" data-cancel-edit>‹ Back</button>
+  <h2>Edit details</h2><p class="meta">${esc(l.name)}</p>
+  <form class="form" id="editf">
+    ${f('name', 'Business name *')}
+    <label>Segment<select id="e_segment">${segOpts.map(s=>`<option ${s===E.segment?'selected':''}>${esc(s)}</option>`).join('')}</select></label>
+    ${f('area', 'Address / area')}${f('person', 'Contact person')}${f('position', 'Position')}${f('phone', 'Phone', 'tel')}${f('email', 'Email', 'email')}
+    ${E.msg?`<div class="err">${esc(E.msg)}</div>`:''}
+    <div class="row"><button class="btn pri" type="submit" style="flex:1" ${S.busy?'disabled':''}>${S.busy?'Saving…':'Save changes'}</button><button class="btn" type="button" data-cancel-edit>Cancel</button></div>
+  </form>
+  ${admin?`<div class="form" style="border-color:#f3c4c7">
+    <b>Remove this lead</b><p class="note" style="margin:6px 0 10px">For test entries and duplicates. Deletes its row in ${esc(S.as)} - Clients and all ${histFor(l).length} of its SPR notes. This can't be undone in the app.</p>
+    ${E.confirm?`<div class="row"><button class="btn" style="background:#8a1020;border-color:#8a1020;color:#fff" data-remove-yes>Yes, remove ${esc(l.name)}</button><button class="btn" data-remove-no>Keep it</button></div>`:'<button class="btn" data-remove>Remove lead…</button>'}
+  </div>`:''}
   </aside>`;
 }
 
@@ -408,6 +430,15 @@ app.addEventListener('submit', async e => {
       S.flash = { row: l.row, text: `Saved to ${S.as}'s SPR tab. Stage: ${st} ${STAGE[st]}.` + (next ? ` Next follow-up ${nice(next)}.` : '') + (amtKind(o, S.pend) === 'won' ? ` ${peso(log.value)} added to Won.` : '') };
       await load(); return;
     }
+    if (id === 'editf'){
+      const l = leads().find(x => x.row === S.editing.row), g = k => document.getElementById('e_'+k).value.trim();
+      const fields = { name: g('name'), segment: g('segment'), area: g('area'), person: g('person'), position: g('position'), phone: g('phone'), email: g('email') };
+      if (!fields.name){ S.editing.msg = 'The business name can\'t be empty.'; render(); return; }
+      S.busy = true; render();
+      await api('editLead', { row: l.row, name: l.name, fields });
+      S.busy = false; S.editing = null; S.flash = { row: l.row, text: 'Details saved to ' + S.as + ' - Clients.' };
+      await load(); return;
+    }
     if (id === 'newf'){
       const g = k => document.getElementById('n_'+k).value.trim();
       const lead = { name: g('name'), segment: g('segment'), area: g('area'), person: g('person'), position: g('position'), phone: g('phone'), email: g('email'), source: g('source'), note: g('note'), owner: S.as };
@@ -436,12 +467,18 @@ app.addEventListener('submit', async e => {
 
 app.addEventListener('click', e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.v){ S.view = t.dataset.v; S.sel = null; S.pend = null; S.flash = null; S.adding = null; render(); return; }
+  if (t.dataset.v){ S.view = t.dataset.v; S.sel = null; S.pend = null; S.flash = null; S.adding = null; S.editing = null; render(); return; }
   if (t.dataset.p){ S.as = t.dataset.p; store.set('gf-as', S.as); S.sel = null; S.pend = null; S.data = null; render(); load(); return; }
   if (t.hasAttribute('data-refresh')){ load(); return; }
   if (t.hasAttribute('data-logout')){ store.set('gf-pin', null); S = { ...S, pin: null, me: null, data: null, sel: null }; render(); return; }
-  if (t.dataset.row){ S.sel = Number(t.dataset.row); S.pend = null; S.flash = null; S.adding = null; render(); return; }
+  if (t.dataset.row){ S.sel = Number(t.dataset.row); S.pend = null; S.flash = null; S.adding = null; S.editing = null; render(); return; }
   if (t.hasAttribute('data-close')){ S.sel = null; S.pend = null; S.adding = null; render(); return; }
+  if (t.hasAttribute('data-edit')){ const l = leads().find(x => x.row === S.sel); S.editing = { row: l.row, name: l.name, segment: l.segment, area: l.area, person: l.person, position: l.position, phone: l.phone, email: l.email }; S.pend = null; S.flash = null; render(); document.getElementById('e_name')?.focus(); return; }
+  if (t.hasAttribute('data-cancel-edit')){ S.editing = null; render(); return; }
+  if (t.hasAttribute('data-remove')){ S.editing.confirm = true; render(); return; }
+  if (t.hasAttribute('data-remove-no')){ S.editing.confirm = false; render(); return; }
+  if (t.hasAttribute('data-remove-yes')){ const l = leads().find(x => x.row === S.editing.row);
+    (async () => { try { t.disabled = true; t.textContent = 'Removing…'; await api('removeLead', { row: l.row, name: l.name }); S.editing = null; S.sel = null; await load(); } catch(err){ S.err = err.message; render(); } })(); return; }
   if (t.hasAttribute('data-add')){ S.adding = { segment: '', source: 'Direct Outreach' }; S.sel = null; S.pend = null; S.flash = null; render(); document.getElementById('n_name')?.focus(); return; }
   if (t.dataset.f){ S.stf = t.dataset.f; S.sel = null; render(); return; }
   if (t.hasAttribute('data-clear')){ Object.assign(FL, { q: '', stage: '', seg: '', due: '' }); render(); return; }
@@ -462,6 +499,7 @@ app.addEventListener('input', e => {
   if (id.indexOf('f_') === 0){ FL[{f_q:'q',f_stage:'stage',f_seg:'seg',f_due:'due',f_sort:'sort'}[id]] = v; const box = document.getElementById('leadlist'); if (box) box.innerHTML = leadList(); return; }
   if (S.pend && ['note','bring','person','amt'].includes(id)) S.pend[id] = v;
   if (S.adding && id.indexOf('n_') === 0) S.adding[id.slice(2)] = v;
+  if (S.editing && id.indexOf('e_') === 0) S.editing[id.slice(2)] = v;
   if (S.pend && id === 'svc') S.pend.svc = v;
   if (S.pend && id === 'fu'){ S.pend.date = v; document.querySelectorAll('[data-q]').forEach(b => b.classList.toggle('on', plus(Number(b.dataset.q)) === v)); }
   if (id === 'tname'){ clearTimeout(tt); const out = document.getElementById('tres'); if (!v.trim()){ out.textContent=''; return; }
