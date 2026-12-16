@@ -102,7 +102,7 @@ td.n{text-align:right;font-variant-numeric:tabular-nums}
 .res{padding-left:18px}.res li{margin-bottom:6px}
 .note{font-size:13px;color:var(--mute)}
 .tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:4px}
-.filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 4px;align-items:end}
+.filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(5,minmax(0,1fr));gap:10px;margin:12px 0 4px;align-items:end}
 .fl{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--mute)}
 .fl select,.fl input{min-height:42px;font-size:15px;color:var(--ink)}
 @media(max-width:899px){.filters{grid-template-columns:repeat(2,minmax(0,1fr))}.fl.search{grid-column:1/-1}}
@@ -129,48 +129,49 @@ const nice = s => { if(!s) return ''; const [y,m,d] = s.split('-').map(Number); 
 const peso = n => '₱'+Number(n||0).toLocaleString('en-PH');
 const store = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ v===null?localStorage.removeItem(k):localStorage.setItem(k,v); }catch(e){} } };
 
-const STAGE = {1:'New Lead',2:'Contacted',3:'Inspection Scheduled',4:'Inspection Done',5:'Proposal Sent',6:'Negotiation',7:'Won',8:'Lost',9:'Parked / on hold'};
+// Stage 5 is "5 Proposal Sent" in the sheet; in their process it's the quotation (priced offer), so the app calls it that.
+const STAGE = {1:'New Lead',2:'Contacted',3:'Inspection Scheduled',4:'Inspection Done',5:'Quotation Sent',6:'Negotiation',7:'Won',8:'Lost',9:'Parked / on hold'};
 const WON = 7, LOST = 8, HOLD = 9;
+// Their order: Contacted → Proposal (services, no price) → Inspection → Quotation (priced) → Negotiation → Won.
+// A proposal stays in 2 Contacted (logged as "Proposal sent"); a quotation is stage 5 and fills Deal Value.
+const PROPOSAL = {id:'prop',  l:'Proposal sent',  st:2, d:5, svc:true};
+const QUOTE    = {id:'quote', l:'Quotation sent', st:5, d:5, amt:'quote', svc:true};
 const EARLY = [
   {id:'book', l:'Seminar / inspection booked', st:3, d:7},
-  {id:'prop', l:'Wants a proposal', st:5, d:5, amt:'prop', svc:true},
+  PROPOSAL, QUOTE,
   {id:'cb',   l:'Call back later', st:2, d:3},
   {id:'na',   l:'No answer', st:2, d:2},
   {id:'no',   l:'Not interested', st:LOST, d:null}
 ];
-const LATE = [
-  {id:'won',  l:'Proposal approved', st:WON, d:null, amt:'won'},
-  {id:'counter', l:'Counter-offer / discount', st:6, d:3, amt:'prop'},
-  {id:'nego', l:'Negotiating', st:6, d:3, amt:'prop'},
-  {id:'cb',   l:'Follow up later', st:null, d:3},
-  {id:'lost', l:'Not approved', st:LOST, d:null}
-];
+const WIN     = {id:'won',     l:'Approved / won', st:WON, d:null, amt:'won'};
+const COUNTER = {id:'counter', l:'Counter-offer / discount', st:6, d:3, amt:'quote'};
+const LATE5 = [WIN, COUNTER, {id:'cb', l:'Follow up later', st:null, d:3}, {id:'lost', l:'Not approved', st:LOST, d:null}];
+const LATE6 = [WIN, COUNTER, {id:'nego', l:'Still negotiating', st:6, d:3}, {id:'cb', l:'Follow up later', st:null, d:3}, {id:'lost', l:'Not approved', st:LOST, d:null}];
 // Park = on hold with a check-back date (Sir Mark): separate from Lost, comes back on Today when the date arrives.
 const PARK = {id:'park', l:'Park / on hold', st:HOLD, d:30, long:true};
 const SET  = {id:'set',  l:'Change stage…', st:'pick', d:3};
-const VAL  = {id:'val',  l:'Proposal value updated', st:null, d:3, amt:'prop', hidden:true};
-const PROPOSAL = {id:'prop', l:'Wants a proposal', st:5, d:5, amt:'prop', svc:true};
+const VAL  = {id:'val',  l:'Quotation amount updated', st:null, d:3, amt:'quote', hidden:true};
 const SCHED = [
   {id:'done',    l:'Inspection / presentation done', st:4, d:3},
   {id:'resched', l:'Rescheduled', st:3, d:7},
-  PROPOSAL,
+  QUOTE,
   {id:'no',      l:'Cancelled / not interested', st:LOST, d:null}
 ];
-const DONE = [PROPOSAL, {id:'cb', l:'Follow up later', st:null, d:3}, {id:'no', l:'Not interested', st:LOST, d:null}];
+const DONE = [QUOTE, {id:'cb', l:'Follow up later', st:null, d:3}, {id:'no', l:'Not interested', st:LOST, d:null}];
 const HELD = [
   {id:'back',  l:'Back in touch', st:2, d:3},
-  PROPOSAL,
+  PROPOSAL, QUOTE,
   {id:'still', l:'Still on hold', st:HOLD, d:30, long:true},
   {id:'no',    l:'Not interested', st:LOST, d:null}
 ];
-const outsFor = l => ({1:EARLY, 2:EARLY, 3:SCHED, 4:DONE, 5:LATE, 6:LATE, 9:HELD, 8:[{id:'reopen', l:'Reopen', st:2, d:3}], 7:[]}[l.stage] || EARLY)
+const outsFor = l => ({1:EARLY, 2:EARLY, 3:SCHED, 4:DONE, 5:LATE5, 6:LATE6, 9:HELD, 8:[{id:'reopen', l:'Reopen', st:2, d:3}], 7:[]}[l.stage] || EARLY)
   .concat(l.stage === HOLD || l.stage === LOST || l.stage === WON ? [SET] : [PARK, SET]).concat(l.stage === WON ? [] : [VAL]);
 const QUICK = [['Tomorrow',1],['2 days',2],['3 days',3],['1 week',7],['2 weeks',14]];
 const QUICK_LONG = [['2 weeks',14],['1 month',30],['2 months',60],['3 months',90]];
 const pickStage = (o, P) => o.st === 'pick' ? Number(P && P.stage) : o.st;
 const isPark = (o, P) => pickStage(o, P) === HOLD;
 const hasDate = (o, P) => o.st === 'pick' ? ![WON, LOST].includes(pickStage(o, P)) : o.d !== null;
-const amtKind = (o, P) => o.st === 'pick' ? ({5:'prop', 6:'prop', 7:'won'}[pickStage(o, P)] || '') : (o.amt || '');
+const amtKind = (o, P) => o.st === 'pick' ? ({5:'quote', 6:'quote', 7:'won'}[pickStage(o, P)] || '') : (o.amt || '');
 
 let S = { pin: store.get('gf-pin'), me: null, as: store.get('gf-as') || 'Geralyn', view: 'today', data: null, sel: null, ch: 'call', pend: null, flash: null, err: null, stf: 'open', busy: false };
 
@@ -196,12 +197,15 @@ function tpl(l, ch){
 /* ---------- views ---------- */
 const leads = () => (S.data && S.data.leads) || [];
 const histFor = l => (S.data.history || []).filter(h => h.client === l.name);
+// proposal sent (services offer) but no quotation yet
+const proposalOut = l => l.stage >= 2 && l.stage <= 4 && !l.value && histFor(l).some(h => /^Proposal sent/i.test(h.step));
 const chipFor = l => { const t = today();
   if (l.stage === WON) return '<span class="chip ok">Won</span>';
   if (l.stage === LOST) return '<span class="chip">Lost</span>';
   if (l.stage === HOLD) return l.next && l.next <= t ? '<span class="chip late">Check back</span>' : `<span class="chip">Parked${l.next ? ' until ' + nice(l.next) : ''}</span>`;
   if (l.next && l.next < t) return `<span class="chip late">${Math.round((new Date(t)-new Date(l.next))/864e5)}d late</span>`;
-  if ((l.stage === 5 || l.stage === 6) && !l.value) return '<span class="chip late">No value yet</span>';
+  if (l.stage === 5 || l.stage === 6) return l.value ? `<span class="chip new">Quoted ${peso(l.value)}</span>` : '<span class="chip">Quotation sent</span>';
+  if (proposalOut(l) && !(l.next && l.next < t)) return '<span class="chip">Proposal out</span>';
   if (l.stage === 1 && !l.last) return `<span class="chip new">${/new branch/i.test(l.about)?'New branch':'New'}</span>`;
   return `<span class="chip">${STAGE[l.stage]}</span>`; };
 const cleanAddr = s => String(s || '').replace(/^\s*[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\s*,?\s*/i, '').trim();
@@ -224,13 +228,14 @@ function vToday(){
   </section>${side()}</div>`;
 }
 
-const FL = { q: '', stage: '', seg: '', due: '', sort: 'stage' };
+const FL = { q: '', stage: '', seg: '', due: '', offer: '', sort: 'stage' };
 function filtered(){
   const all = leads(), f = S.stf, t = today(), wk = plus(7), q = FL.q.trim().toLowerCase();
   const hay = l => [l.name, l.area, l.person, l.position, l.phone, l.email, l.segment, l.about, l.source, l.bring].concat(histFor(l).map(h => h.notes + ' ' + h.person)).join(' ').toLowerCase();
   let list = all.filter(l => f==='open' ? l.stage<WON : f==='won' ? l.stage===WON : f==='parked' ? l.stage===HOLD : f==='lost' ? l.stage===LOST : true)
     .filter(l => !FL.stage || l.stage === Number(FL.stage))
     .filter(l => !FL.seg || l.segment === FL.seg)
+    .filter(l => !FL.offer || (FL.offer === 'proposal' ? proposalOut(l) : l.value > 0 && l.stage < WON))
     .filter(l => !FL.due || (FL.due==='late' ? l.next && l.next < t : FL.due==='today' ? l.next === t : FL.due==='week' ? l.next && l.next >= t && l.next <= wk : !l.next))
     .filter(l => !q || q.split(/\s+/).every(w => hay(l).includes(w)));
   const by = { stage: (a,b) => b.stage-a.stage || a.name.localeCompare(b.name), name: (a,b) => a.name.localeCompare(b.name),
@@ -238,7 +243,7 @@ function filtered(){
   return list.sort(by[FL.sort]);
 }
 function leadList(){
-  const list = filtered(), n = leads().length, on = FL.q || FL.stage || FL.seg || FL.due;
+  const list = filtered(), n = leads().length, on = FL.q || FL.stage || FL.seg || FL.due || FL.offer;
   return `<div class="row" style="justify-content:space-between;margin:10px 0 6px"><span class="note">Showing ${list.length} of ${n}</span>${on?'<button class="btn sm" data-clear>Clear filters</button>':''}</div>
   ${list.length ? list.map(row).join('') : '<p class="note">No leads match. Try fewer words or clear the filters.</p>'}`;
 }
@@ -249,13 +254,14 @@ function vLeads(){
   const segs = [...new Set(all.map(l => l.segment).filter(Boolean))].sort();
   const sel = (id, label, cur, opts) => `<label class="fl"><span>${label}</span><select id="${id}">${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(cur)===String(v)?'selected':''}>${esc(t)}</option>`).join('')}</select></label>`;
   return `<div class="top"><div><h1>${esc(S.as)}'s leads</h1><p>Everything in the ${esc(S.as)} - Clients tab.</p><div style="margin-top:12px">${addBtn()}</div></div>
-  <div class="kpis"><div class="kpi"><strong>${all.filter(l=>l.stage<WON).length}</strong><span>Open</span></div><div class="kpi"><strong>${peso(open.reduce((a,l)=>a+l.value,0))}</strong><span>Open proposals</span></div><div class="kpi"><strong>${all.filter(l=>l.stage===HOLD).length}</strong><span>Parked</span></div><div class="kpi win"><strong>${won.length}</strong><span>Won</span></div><div class="kpi win"><strong>${peso(won.reduce((a,l)=>a+l.value,0))}</strong><span>Won value</span></div></div></div>
+  <div class="kpis"><div class="kpi"><strong>${all.filter(l=>l.stage<WON).length}</strong><span>Open</span></div><div class="kpi"><strong>${peso(open.reduce((a,l)=>a+l.value,0))}</strong><span>Open quotations</span></div><div class="kpi"><strong>${all.filter(l=>l.stage===HOLD).length}</strong><span>Parked</span></div><div class="kpi win"><strong>${won.length}</strong><span>Won</span></div><div class="kpi win"><strong>${peso(won.reduce((a,l)=>a+l.value,0))}</strong><span>Won value</span></div></div></div>
   <div class="tabs">${[['open','Open'],['parked','Parked / on hold'],['won','Won'],['lost','Lost'],['all','All']].map(([k,t])=>`<button class="btn sm ${f===k?'on':''}" data-f="${k}">${t}</button>`).join('')}</div>
   <div class="filters">
     <label class="fl search"><span>Search</span><input id="f_q" type="search" value="${esc(FL.q)}" placeholder="Name, contact person, phone, area or notes" autocomplete="off"></label>
     ${sel('f_stage', 'Stage', FL.stage, [['','All stages']].concat(Object.keys(STAGE).map(i => [i, i+' '+STAGE[i]])))}
     ${sel('f_seg', 'Segment', FL.seg, [['','All segments']].concat(segs.map(s => [s, s])))}
     ${sel('f_due', 'Follow-up', FL.due, [['','Any'],['late','Overdue'],['today','Due today'],['week','Next 7 days'],['none','No date set']])}
+    ${sel('f_offer', 'Proposal / quote', FL.offer, [['','Any'],['proposal','Proposal out, no quotation yet'],['quoted','Quoted']])}
     ${sel('f_sort', 'Sort by', FL.sort, [['stage','Stage'],['name','Name A–Z'],['next','Next follow-up'],['last','Last contact'],['value','Deal value']])}
   </div>
   <div class="split"><section><div id="leadlist">${leadList()}</div>
@@ -272,7 +278,7 @@ function detail(l){
   <div class="row">${/new branch/i.test(l.about)?'<span class="chip ok">Existing account, new branch</span>':''}<span class="chip ${l.stage===WON?'ok':''}">${l.stage} ${STAGE[l.stage]}</span>${l.source?`<span class="chip">${esc(l.source)}</span>`:''}</div>
   <h2 style="margin-top:10px">${esc(l.name)}</h2>
   <div class="meta">${[l.segment, cleanAddr(l.area), l.person && ('Contact: '+l.person+(l.position?', '+l.position:'')), l.next && ('Next follow-up: '+nice(l.next)), ].filter(Boolean).map(esc).join(' · ')}</div>
-  ${l.stage!==WON && (l.value || l.stage>=5) ? `<div class="row" style="margin:-4px 0 10px"><span class="chip" style="font-size:13px">Proposal value: ${l.value?peso(l.value):'not set'}</span><button class="btn sm" data-out="val">${l.value?'Edit value':'Add value'}</button></div>` : ''}
+  ${l.stage!==WON && l.stage!==LOST && (l.value || l.stage===5 || l.stage===6) ? `<div class="row" style="margin:-4px 0 10px"><span class="chip ${l.value?'new':''}" style="font-size:13px">${l.value?'Quotation: '+peso(l.value):'Quotation sent, no amount yet'}</span><button class="btn sm" data-out="val">${l.value?'Edit amount':'Add amount'}</button></div>` : proposalOut(l) ? `<div class="row" style="margin:-4px 0 10px"><span class="chip" style="font-size:13px">Proposal out, no quotation yet</span></div>` : ''}
   <div class="contact">${phone?`<a href="tel:${esc(phone.replace(/[^0-9+]/g,''))}">Call ${esc(phone)}</a>`:''}${l.email?`<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:''}<a href="https://www.facebook.com/search/top?q=${encodeURIComponent(l.name+' Davao')}" target="_blank" rel="noopener">Find on Facebook</a><button class="btn sm" style="min-height:40px" data-edit>Edit details</button></div>
   ${l.about?`<p class="note">${esc(l.about)}</p>`:''}
   ${l.stage===WON?`<div class="won">Won · ${peso(l.value)}</div>`:''}
@@ -288,7 +294,7 @@ function detail(l){
   <div class="outs">${O.filter(o=>!o.hidden).map(o=>`<button class="btn ${P&&P.out===o.id?'pick':''}" data-out="${o.id}">${o.l}</button>`).join('')}</div>
   ${po?`<form class="form" id="logf">
     ${po.st==='pick'?`<label>New stage<select id="stg">${Object.keys(STAGE).map(i=>`<option value="${i}" ${Number(i)===Number(P.stage)?'selected':''}>${i} ${STAGE[i]}</option>`).join('')}</select></label>`:''}
-    ${amtKind(po,P)?`<label>${amtKind(po,P)==='won'?'Final contract price (₱)':(po.id==='counter'?'New price after discount / counter-offer (₱)':'Proposal value (₱)')}${l.value?` <span class="note" style="font-weight:400">now ${peso(l.value)}</span>`:''}<input type="number" id="amt" min="0" step="500" value="${esc(P.amt)}" placeholder="e.g. 60000"></label>`:''}
+    ${amtKind(po,P)?`<label>${amtKind(po,P)==='won'?'Final contract price (₱)':(po.id==='counter'?'New price after discount / counter-offer (₱)':'Quotation amount (₱)')}${l.value?` <span class="note" style="font-weight:400">now ${peso(l.value)}</span>`:''}<input type="number" id="amt" min="0" step="500" value="${esc(P.amt)}" placeholder="e.g. 60000"></label>`:''}
     ${po.svc&&svcs.length?`<label>Service<select id="svc">${svcs.map(s=>`<option ${s===P.svc?'selected':''}>${esc(s)}</option>`).join('')}</select></label>`:''}
     <label>Talked to<input id="person" value="${esc(P.person)}" placeholder="Name and position"></label>
     ${hasDate(po,P)?`<label>${isPark(po,P)?'Check back on':'Next follow-up'}<input type="date" id="fu" value="${P.date}" min="${today()}"></label>
@@ -479,9 +485,9 @@ app.addEventListener('submit', async e => {
       const l = leads().find(x => x.row === S.pend.row), o = outsFor(l).find(x => x.id === S.pend.out);
       const st = o.st === 'pick' ? Number(S.pend.stage) : o.st === null ? l.stage : (o.id === 'na' ? Math.max(l.stage, 2) : o.st);
       const next = !hasDate(o, S.pend) ? '' : (S.pend.date || plus(o.d));
-      const label = o.st === 'pick' ? 'Stage changed to ' + st + ' ' + STAGE[st] : o.l;
+      const label = o.st === 'pick' ? 'Stage changed to ' + st + ' ' + STAGE[st] : (o.id === 'val' && !l.value ? 'Quotation sent' : o.l);
       const was = Number(l.value) || 0, now = Number(S.pend.amt) || 0;
-      if (amtKind(o, S.pend) && now !== was) S.pend.note = ((was ? 'Value ' + peso(was) + ' → ' + peso(now) + '. ' : 'Value set to ' + peso(now) + '. ') + S.pend.note).trim();
+      if (amtKind(o, S.pend) && now !== was) S.pend.note = ((was ? 'Quotation ' + peso(was) + ' → ' + peso(now) + '. ' : 'Quotation ' + peso(now) + '. ') + S.pend.note).trim();
       const log = { row: l.row, name: l.name, channel: S.ch, outcome: label, stage: st, next, notes: S.pend.note.trim(), bring: S.pend.bring.trim(), person: S.pend.person.trim() };
       if (amtKind(o, S.pend)) log.value = Number(S.pend.amt) || 0;
       if (o.svc) log.service = S.pend.svc;
@@ -544,7 +550,7 @@ app.addEventListener('click', e => {
     (async () => { try { t.disabled = true; t.textContent = 'Removing…'; await api('removeLead', { row: l.row, name: l.name }); S.editing = null; S.sel = null; await load(); } catch(err){ S.err = err.message; render(); } })(); return; }
   if (t.hasAttribute('data-add')){ S.adding = { segment: '', source: 'Direct Outreach' }; S.sel = null; S.pend = null; S.flash = null; render(); document.getElementById('n_name')?.focus(); return; }
   if (t.dataset.f){ S.stf = t.dataset.f; S.sel = null; render(); return; }
-  if (t.hasAttribute('data-clear')){ Object.assign(FL, { q: '', stage: '', seg: '', due: '' }); render(); return; }
+  if (t.hasAttribute('data-clear')){ Object.assign(FL, { q: '', stage: '', seg: '', due: '', offer: '' }); render(); return; }
   if (t.dataset.ch){ S.ch = t.dataset.ch; render(); return; }
   if (t.hasAttribute('data-copy')){ const s = document.getElementById('script').textContent; navigator.clipboard?.writeText(s).then(()=>{ t.textContent='Copied'; }, ()=>{ t.textContent='Select the text above to copy'; }); return; }
   if (t.dataset.out){
@@ -559,7 +565,7 @@ app.addEventListener('click', e => {
 let tt;
 app.addEventListener('input', e => {
   const id = e.target.id, v = e.target.value;
-  if (id.indexOf('f_') === 0){ FL[{f_q:'q',f_stage:'stage',f_seg:'seg',f_due:'due',f_sort:'sort'}[id]] = v; const box = document.getElementById('leadlist'); if (box) box.innerHTML = leadList(); return; }
+  if (id.indexOf('f_') === 0){ FL[{f_q:'q',f_stage:'stage',f_seg:'seg',f_due:'due',f_offer:'offer',f_sort:'sort'}[id]] = v; const box = document.getElementById('leadlist'); if (box) box.innerHTML = leadList(); return; }
   if (S.pend && ['note','bring','person','amt'].includes(id)) S.pend[id] = v;
   if (S.adding && id.indexOf('n_') === 0) S.adding[id.slice(2)] = v;
   if (S.editing && id.indexOf('e_') === 0) S.editing[id.slice(2)] = v;
