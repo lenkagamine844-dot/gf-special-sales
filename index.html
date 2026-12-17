@@ -136,8 +136,13 @@ const WON = 7, LOST = 8, HOLD = 9;
 // A proposal stays in 2 Contacted (logged as "Proposal sent"); a quotation is stage 5 and fills Deal Value.
 const PROPOSAL = {id:'prop',  l:'Proposal sent',  st:2, d:5, svc:true};
 const QUOTE    = {id:'quote', l:'Quotation sent', st:5, d:5, amt:'quote', svc:true};
+// Presentation = IPM seminar / pitch (stays in 2 Contacted, logged as a step). Inspection = the actual ocular (stages 3 and 4).
+const PRES_BOOK = {id:'pbook', l:'Presentation scheduled', st:2, d:7, when:'Presentation date'};
+const PRES_DONE = {id:'pdone', l:'Presentation done', st:2, d:3};
+const PRES_RE   = {id:'pre',   l:'Presentation rescheduled', st:2, d:7, when:'New presentation date'};
+const INSPECT   = {id:'book',  l:'Inspection scheduled', st:3, d:7, when:'Inspection date'};
 const EARLY = [
-  {id:'book', l:'Seminar / inspection booked', st:3, d:7},
+  PRES_BOOK, INSPECT,
   PROPOSAL, QUOTE,
   {id:'cb',   l:'Call back later', st:2, d:3},
   {id:'na',   l:'No answer', st:2, d:2},
@@ -152,19 +157,21 @@ const PARK = {id:'park', l:'Park / on hold', st:HOLD, d:30, long:true};
 const SET  = {id:'set',  l:'Change stage…', st:'pick', d:3};
 const VAL  = {id:'val',  l:'Quotation amount updated', st:null, d:3, amt:'quote', hidden:true};
 const SCHED = [
-  {id:'done',    l:'Inspection / presentation done', st:4, d:3},
-  {id:'resched', l:'Rescheduled', st:3, d:7},
+  {id:'done',    l:'Inspection done', st:4, d:3},
+  {id:'resched', l:'Inspection rescheduled', st:3, d:7, when:'New inspection date'},
   QUOTE,
   {id:'no',      l:'Cancelled / not interested', st:LOST, d:null}
 ];
 const DONE = [QUOTE, {id:'cb', l:'Follow up later', st:null, d:3}, {id:'no', l:'Not interested', st:LOST, d:null}];
 const HELD = [
   {id:'back',  l:'Back in touch', st:2, d:3},
-  PROPOSAL, QUOTE,
+  PRES_BOOK, INSPECT, PROPOSAL, QUOTE,
   {id:'still', l:'Still on hold', st:HOLD, d:30, long:true},
   {id:'no',    l:'Not interested', st:LOST, d:null}
 ];
-const outsFor = l => ({1:EARLY, 2:EARLY, 3:SCHED, 4:DONE, 5:LATE5, 6:LATE6, 9:HELD, 8:[{id:'reopen', l:'Reopen', st:2, d:3}], 7:[]}[l.stage] || EARLY)
+// while a presentation is scheduled, its own buttons come first
+const PRES_SET = [PRES_DONE, PRES_RE, INSPECT, PROPOSAL, QUOTE, {id:'no', l:'Cancelled / not interested', st:LOST, d:null}];
+const outsFor = l => (l.stage <= 2 && presStatus(l) === 'set' ? PRES_SET : {1:EARLY, 2:EARLY, 3:SCHED, 4:DONE, 5:LATE5, 6:LATE6, 9:HELD, 8:[{id:'reopen', l:'Reopen', st:2, d:3}], 7:[]}[l.stage] || EARLY)
   .concat(l.stage === HOLD || l.stage === LOST || l.stage === WON ? [SET] : [PARK, SET]).concat(l.stage === WON ? [] : [VAL]);
 const QUICK = [['Tomorrow',1],['2 days',2],['3 days',3],['1 week',7],['2 weeks',14]];
 const QUICK_LONG = [['2 weeks',14],['1 month',30],['2 months',60],['3 months',90]];
@@ -198,6 +205,8 @@ function tpl(l, ch){
 const leads = () => (S.data && S.data.leads) || [];
 const histFor = l => (S.data.history || []).filter(h => h.client === l.name);
 // proposal sent (services offer) but no quotation yet
+// newest presentation step decides: 'set' (scheduled / rescheduled) or 'done'
+const presStatus = l => { const h = histFor(l).find(x => /^Presentation (scheduled|rescheduled|done)/i.test(x.step)); return !h ? '' : /done/i.test(h.step) ? 'done' : 'set'; };
 const proposalOut = l => l.stage >= 2 && l.stage <= 4 && !l.value && histFor(l).some(h => /^Proposal sent/i.test(h.step));
 const chipFor = l => { const t = today();
   if (l.stage === WON) return '<span class="chip ok">Won</span>';
@@ -205,7 +214,9 @@ const chipFor = l => { const t = today();
   if (l.stage === HOLD) return l.next && l.next <= t ? '<span class="chip late">Check back</span>' : `<span class="chip">Parked${l.next ? ' until ' + nice(l.next) : ''}</span>`;
   if (l.next && l.next < t) return `<span class="chip late">${Math.round((new Date(t)-new Date(l.next))/864e5)}d late</span>`;
   if (l.stage === 5 || l.stage === 6) return l.value ? `<span class="chip new">Quoted ${peso(l.value)}</span>` : '<span class="chip">Quotation sent</span>';
+  if (l.stage <= 2 && presStatus(l) === 'set') return `<span class="chip new">Presentation${l.next ? ' ' + nice(l.next) : ''}</span>`;
   if (proposalOut(l) && !(l.next && l.next < t)) return '<span class="chip">Proposal out</span>';
+  if (l.stage <= 2 && presStatus(l) === 'done') return '<span class="chip">Presented</span>';
   if (l.stage === 1 && !l.last) return `<span class="chip new">${/new branch/i.test(l.about)?'New branch':'New'}</span>`;
   return `<span class="chip">${STAGE[l.stage]}</span>`; };
 const cleanAddr = s => String(s || '').replace(/^\s*[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\s*,?\s*/i, '').trim();
@@ -235,7 +246,7 @@ function filtered(){
   let list = all.filter(l => f==='open' ? l.stage<WON : f==='won' ? l.stage===WON : f==='parked' ? l.stage===HOLD : f==='lost' ? l.stage===LOST : true)
     .filter(l => !FL.stage || l.stage === Number(FL.stage))
     .filter(l => !FL.seg || l.segment === FL.seg)
-    .filter(l => !FL.offer || (FL.offer === 'proposal' ? proposalOut(l) : l.value > 0 && l.stage < WON))
+    .filter(l => !FL.offer || (FL.offer === 'presset' ? l.stage <= 2 && presStatus(l) === 'set' : FL.offer === 'presented' ? l.stage < WON && presStatus(l) === 'done' : FL.offer === 'proposal' ? proposalOut(l) : l.value > 0 && l.stage < WON))
     .filter(l => !FL.due || (FL.due==='late' ? l.next && l.next < t : FL.due==='today' ? l.next === t : FL.due==='week' ? l.next && l.next >= t && l.next <= wk : !l.next))
     .filter(l => !q || q.split(/\s+/).every(w => hay(l).includes(w)));
   const by = { stage: (a,b) => b.stage-a.stage || a.name.localeCompare(b.name), name: (a,b) => a.name.localeCompare(b.name),
@@ -261,7 +272,7 @@ function vLeads(){
     ${sel('f_stage', 'Stage', FL.stage, [['','All stages']].concat(Object.keys(STAGE).map(i => [i, i+' '+STAGE[i]])))}
     ${sel('f_seg', 'Segment', FL.seg, [['','All segments']].concat(segs.map(s => [s, s])))}
     ${sel('f_due', 'Follow-up', FL.due, [['','Any'],['late','Overdue'],['today','Due today'],['week','Next 7 days'],['none','No date set']])}
-    ${sel('f_offer', 'Proposal / quote', FL.offer, [['','Any'],['proposal','Proposal out, no quotation yet'],['quoted','Quoted']])}
+    ${sel('f_offer', 'Status', FL.offer, [['','Any'],['presset','Presentation scheduled'],['presented','Presentation done'],['proposal','Proposal out, no quotation yet'],['quoted','Quoted']])}
     ${sel('f_sort', 'Sort by', FL.sort, [['stage','Stage'],['name','Name A–Z'],['next','Next follow-up'],['last','Last contact'],['value','Deal value']])}
   </div>
   <div class="split"><section><div id="leadlist">${leadList()}</div>
@@ -278,7 +289,8 @@ function detail(l){
   <div class="row">${/new branch/i.test(l.about)?'<span class="chip ok">Existing account, new branch</span>':''}<span class="chip ${l.stage===WON?'ok':''}">${l.stage} ${STAGE[l.stage]}</span>${l.source?`<span class="chip">${esc(l.source)}</span>`:''}</div>
   <h2 style="margin-top:10px">${esc(l.name)}</h2>
   <div class="meta">${[l.segment, cleanAddr(l.area), l.person && ('Contact: '+l.person+(l.position?', '+l.position:'')), l.next && ('Next follow-up: '+nice(l.next)), ].filter(Boolean).map(esc).join(' · ')}</div>
-  ${l.stage!==WON && l.stage!==LOST && (l.value || l.stage===5 || l.stage===6) ? `<div class="row" style="margin:-4px 0 10px"><span class="chip ${l.value?'new':''}" style="font-size:13px">${l.value?'Quotation: '+peso(l.value):'Quotation sent, no amount yet'}</span><button class="btn sm" data-out="val">${l.value?'Edit amount':'Add amount'}</button></div>` : proposalOut(l) ? `<div class="row" style="margin:-4px 0 10px"><span class="chip" style="font-size:13px">Proposal out, no quotation yet</span></div>` : ''}
+  ${l.stage!==WON && l.stage!==LOST && (l.value || l.stage===5 || l.stage===6) ? `<div class="row" style="margin:-4px 0 10px"><span class="chip ${l.value?'new':''}" style="font-size:13px">${l.value?'Quotation: '+peso(l.value):'Quotation sent, no amount yet'}</span><button class="btn sm" data-out="val">${l.value?'Edit amount':'Add amount'}</button></div>` : ''}
+  ${l.stage <= 4 && (presStatus(l) || proposalOut(l)) ? `<div class="row" style="margin:-4px 0 10px">${presStatus(l)==='set' && l.stage<=2 ? `<span class="chip new" style="font-size:13px">Presentation scheduled${l.next?' · '+nice(l.next):''}</span>` : presStatus(l)==='done' ? '<span class="chip" style="font-size:13px">Presentation done</span>' : ''}${proposalOut(l) ? '<span class="chip" style="font-size:13px">Proposal out, no quotation yet</span>' : ''}</div>` : ''}
   <div class="contact">${phone?`<a href="tel:${esc(phone.replace(/[^0-9+]/g,''))}">Call ${esc(phone)}</a>`:''}${l.email?`<a href="mailto:${esc(l.email)}">${esc(l.email)}</a>`:''}<a href="https://www.facebook.com/search/top?q=${encodeURIComponent(l.name+' Davao')}" target="_blank" rel="noopener">Find on Facebook</a><button class="btn sm" style="min-height:40px" data-edit>Edit details</button></div>
   ${l.about?`<p class="note">${esc(l.about)}</p>`:''}
   ${l.stage===WON?`<div class="won">Won · ${peso(l.value)}</div>`:''}
@@ -297,7 +309,7 @@ function detail(l){
     ${amtKind(po,P)?`<label>${amtKind(po,P)==='won'?'Final contract price (₱)':(po.id==='counter'?'New price after discount / counter-offer (₱)':'Quotation amount (₱)')}${l.value?` <span class="note" style="font-weight:400">now ${peso(l.value)}</span>`:''}<input type="number" id="amt" min="0" step="500" value="${esc(P.amt)}" placeholder="e.g. 60000"></label>`:''}
     ${po.svc&&svcs.length?`<label>Service<select id="svc">${svcs.map(s=>`<option ${s===P.svc?'selected':''}>${esc(s)}</option>`).join('')}</select></label>`:''}
     <label>Talked to<input id="person" value="${esc(P.person)}" placeholder="Name and position"></label>
-    ${hasDate(po,P)?`<label>${isPark(po,P)?'Check back on':'Next follow-up'}<input type="date" id="fu" value="${P.date}" min="${today()}"></label>
+    ${hasDate(po,P)?`<label>${isPark(po,P)?'Check back on':(po.when||'Next follow-up')}<input type="date" id="fu" value="${P.date}" min="${today()}"></label>
     <div class="row" style="margin:-4px 0 12px">${(isPark(po,P)?QUICK_LONG:QUICK).map(([t,d])=>`<button type="button" class="btn sm ${P.date===plus(d)?'on':''}" data-q="${d}">${t}</button>`).join('')}</div>`:''}
     <label>Notes<textarea id="note" placeholder="Everything discussed: needs, concerns, budget">${esc(P.note)}</textarea></label>
     <label>Bring up next time<input id="bring" value="${esc(P.bring)}" placeholder="Optional"></label>
@@ -494,7 +506,7 @@ app.addEventListener('submit', async e => {
       S.busy = true; render();
       await api('log', { log });
       S.busy = false; S.pend = null;
-      S.flash = { row: l.row, text: `Saved to ${S.as}'s SPR tab. Stage: ${st} ${STAGE[st]}.` + (next ? ` Next follow-up ${nice(next)}.` : '') + (amtKind(o, S.pend) === 'won' ? ` ${peso(log.value)} added to Won.` : '') };
+      S.flash = { row: l.row, text: `Saved to ${S.as}'s SPR tab. Stage: ${st} ${STAGE[st]}.` + (next ? (o.when ? ` ${o.when.replace(/^New /, '').replace(/^./, c => c.toUpperCase())}: ${nice(next)}.` : ` Next follow-up ${nice(next)}.`) : '') + (amtKind(o, S.pend) === 'won' ? ` ${peso(log.value)} added to Won.` : '') };
       await load(); return;
     }
     if (id === 'editf'){
